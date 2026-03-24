@@ -12638,6 +12638,17 @@ async def admin_add_resource(request: Request, db: Session = Depends(get_db), us
         if isinstance(ex, ContentSizeError):
             LOGGER.error(f"ContentSizeError in admin_add_resource: {ex}")
             return ORJSONResponse(content={"message": str(ex), "success": False}, status_code=413)
+        if isinstance(ex, ContentTypeError):
+            LOGGER.error(f"ContentTypeError in admin_add_resource: {ex}")
+            return ORJSONResponse(
+                content={
+                    "message": str(ex),
+                    "success": False,
+                    "mime_type": ex.mime_type,
+                    "allowed_types": ex.allowed_types,
+                },
+                status_code=415,
+            )
         LOGGER.error(f"Error in admin_add_resource: {ex}")
         return ORJSONResponse(content={"message": str(ex), "success": False}, status_code=500)
 
@@ -12757,6 +12768,17 @@ async def admin_edit_resource(
         if isinstance(ex, ContentSizeError):
             LOGGER.error(f"ContentSizeError in admin_edit_resource: {ex}")
             return ORJSONResponse(status_code=413, content={"message": str(ex), "success": False})
+        if isinstance(ex, ContentTypeError):
+            LOGGER.error(f"ContentTypeError in admin_edit_resource: {ex}")
+            return ORJSONResponse(
+                status_code=415,
+                content={
+                    "message": str(ex),
+                    "success": False,
+                    "mime_type": ex.mime_type,
+                    "allowed_types": ex.allowed_types,
+                },
+            )
         LOGGER.error(f"Error in admin_edit_resource: {ex}")
         return ORJSONResponse(content={"message": str(ex), "success": False}, status_code=500)
 
