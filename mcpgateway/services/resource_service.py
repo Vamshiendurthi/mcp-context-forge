@@ -61,7 +61,7 @@ from mcpgateway.observability import create_span, set_span_attribute, set_span_e
 from mcpgateway.plugins.framework import GlobalContext, PluginContextTable, ResourceHookType, ResourcePostFetchPayload, ResourcePreFetchPayload
 from mcpgateway.schemas import ResourceCreate, ResourceMetrics, ResourceRead, ResourceSubscription, ResourceUpdate, TopPerformer
 from mcpgateway.services.audit_trail_service import get_audit_trail_service
-from mcpgateway.services.content_security import ContentSizeError, get_content_security_service
+from mcpgateway.services.content_security import ContentSizeError, ContentTypeError, get_content_security_service
 from mcpgateway.services.event_service import EventService
 from mcpgateway.services.logging_service import LoggingService
 from mcpgateway.services.mcp_session_pool import get_mcp_session_pool, TransportType
@@ -470,20 +470,10 @@ class ResourceService(BaseService):
 
             content_security.validate_resource_size(content=content_to_validate, uri=resource.uri, user_email=created_by, ip_address=created_from_ip)
 
-            # Prefer URL-detected MIME type over user-provided to ensure accuracy
-            # This prevents users from entering incorrect MIME types
-            url_detected_mime = self._detect_mime_type_from_uri(resource.uri)
-            if url_detected_mime:
-                mime_type = url_detected_mime
-                if resource.mime_type and resource.mime_type != url_detected_mime:
-                    logger.info(f"Using URL-detected MIME type '{url_detected_mime}' instead of user-provided '{resource.mime_type}' for URI: {resource.uri}")
-            elif resource.mime_type:
-                # No URL detection possible, use user-provided
-                mime_type = resource.mime_type
-            else:
-                # No URL detection and no user input, fallback to content-based detection
+            # Detect mime type if not provided (needed for validation)
+            mime_type: str | None = resource.mime_type
+            if not mime_type:
                 mime_type = self._detect_mime_type(resource.uri, resource.content)
-                logger.info(f"Fallback MIME type detection for {resource.uri}: {mime_type}")
 
             # Validate MIME type against allowlist
             content_security.validate_resource_mime_type(
@@ -492,17 +482,6 @@ class ResourceService(BaseService):
                 user_email=created_by,
                 ip_address=created_from_ip,
             )
-
-            # Validate content for malicious patterns
-            # Only validate text content (skip binary content like images)
-            if content_to_validate and isinstance(content_to_validate, str):
-                content_security.validate_content_patterns(
-                    content=content_to_validate,
-                    content_type="resource",
-                    name=resource.name,
-                    user_email=created_by,
-                    ip_address=created_from_ip,
-                )
 
             # Extract gateway_id from resource if present
             gateway_id = getattr(resource, "gateway_id", None)
@@ -672,23 +651,6 @@ class ResourceService(BaseService):
                 },
             )
             raise cte
-        except ContentPatternError as cpe:
-
-            structured_logger.log(
-                level="ERROR",
-                message=f"Resource content contains malicious pattern: {cpe.violation_type}",
-                event_type="resource_pattern_violation",
-                component="resource_service",
-                user_id=created_by,
-                user_email=owner_email,
-                custom_fields={
-                    "resource_uri": resource.uri,
-                    "violation_type": cpe.violation_type,
-                    "pattern_matched": cpe.pattern_matched,
-                    "visibility": visibility,
-                },
-            )
-            raise cpe
         except Exception as e:
             db.rollback()
 
@@ -819,17 +781,6 @@ class ResourceService(BaseService):
                             user_email=created_by,
                             ip_address=created_from_ip,
                         )
-
-                        # Validate content for malicious patterns
-                        # Only validate text content (skip binary content like images)
-                        if hasattr(resource, "content") and resource.content and isinstance(resource.content, str):
-                            content_security.validate_content_patterns(
-                                content=resource.content,
-                                content_type="resource",
-                                name=resource.name,
-                                user_email=created_by,
-                                ip_address=created_from_ip,
-                            )
 
                         # Use provided parameters or schema values
                         resource_team_id = team_id if team_id is not None else getattr(resource, "team_id", None)
@@ -3004,23 +2955,11 @@ class ResourceService(BaseService):
                     ip_address=modified_from_ip,
                 )
 
-                # Validate MIME type (use detected type if empty was provided)
-                mime_type_to_validate = resource.mime_type if resource_update.mime_type is not None else None
-                if mime_type_to_validate:
+                # Validate MIME type if provided
+                if resource_update.mime_type:
                     content_security.validate_resource_mime_type(
-                        mime_type=mime_type_to_validate,
+                        mime_type=resource_update.mime_type,
                         uri=resource_update.uri or resource.uri,
-                        user_email=modified_by or user_email,
-                        ip_address=modified_from_ip,
-                    )
-
-                # Validate content for malicious patterns
-                # Only validate text content (skip binary content like images)
-                if isinstance(resource_update.content, str):
-                    content_security.validate_content_patterns(
-                        content=resource_update.content,
-                        content_type="resource",
-                        name=resource.name,
                         user_email=modified_by or user_email,
                         ip_address=modified_from_ip,
                     )
