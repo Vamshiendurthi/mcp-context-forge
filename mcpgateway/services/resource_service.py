@@ -476,9 +476,7 @@ class ResourceService(BaseService):
             if url_detected_mime:
                 mime_type = url_detected_mime
                 if resource.mime_type and resource.mime_type != url_detected_mime:
-                    logger.info(
-                        f"Using URL-detected MIME type '{url_detected_mime}' instead of user-provided '{resource.mime_type}' for URI: {resource.uri}"
-                    )
+                    logger.info(f"Using URL-detected MIME type '{url_detected_mime}' instead of user-provided '{resource.mime_type}' for URI: {resource.uri}")
             elif resource.mime_type:
                 # No URL detection possible, use user-provided
                 mime_type = resource.mime_type
@@ -2931,13 +2929,11 @@ class ResourceService(BaseService):
                 # Prefer URL-detected MIME type over user-provided to ensure accuracy
                 uri_for_detection = resource_update.uri if resource_update.uri is not None else resource.uri
                 url_detected_mime = self._detect_mime_type_from_uri(uri_for_detection)
-                
+
                 if url_detected_mime:
                     # URL detection successful - use it
                     if resource_update.mime_type and resource_update.mime_type != url_detected_mime:
-                        logger.info(
-                            f"Using URL-detected MIME type '{url_detected_mime}' instead of user-provided '{resource_update.mime_type}' for resource {resource_id}"
-                        )
+                        logger.info(f"Using URL-detected MIME type '{url_detected_mime}' instead of user-provided '{resource_update.mime_type}' for resource {resource_id}")
                     resource.mime_type = url_detected_mime
                 elif resource_update.mime_type is not None:
                     # No URL detection, handle user-provided value
@@ -3566,7 +3562,7 @@ class ResourceService(BaseService):
             >>> service._detect_mime_type_from_uri("https://example.com/file.md")
             'text/markdown'
             >>> service._detect_mime_type_from_uri("https://example.com/unknown")
-            
+
         """
         mime_type, _ = mimetypes.guess_type(uri)
         return mime_type
