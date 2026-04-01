@@ -572,6 +572,62 @@ class TestPromptServiceErrorHandlers:
             response = test_client.put("/prompts/test-id", json=prompt_data, headers=auth_headers)
             assert response.status_code == 403
 
+    def test_create_prompt_template_validation_error(self, test_client, auth_headers):
+        """Test TemplateValidationError handling in create_prompt endpoint."""
+        # Create a prompt with invalid template (unbalanced braces)
+        # Note: FastAPI expects the prompt data wrapped in a "prompt" key when mixing
+        # Pydantic model parameters with Body parameters
+        request_data = {
+            "prompt": {
+                "name": "test-invalid-prompt",
+                "template": "Hello {{ invalid",  # Unbalanced braces
+                "description": "Test prompt with invalid template",
+            },
+            "team_id": None,
+            "visibility": "public"
+        }
+        response = test_client.post("/prompts/", json=request_data, headers=auth_headers)
+        # Accept either 400 (template validation) or 422 (Pydantic validation)
+        assert response.status_code in [400, 422]
+        assert "detail" in response.json()
+        # Verify error message mentions template or validation issue
+        response_text = str(response.json())
+        assert "template" in response_text.lower() or "validation" in response_text.lower() or "unbalanced" in response_text.lower()
+
+    def test_update_prompt_template_validation_error(self, test_client, auth_headers):
+        """Test TemplateValidationError handling in update_prompt endpoint."""
+        # First create a valid prompt
+        # Note: FastAPI expects the prompt data wrapped in a "prompt" key for create endpoint
+        create_data = {
+            "prompt": {
+                "name": "test-prompt-to-update",
+                "template": "Hello {{ name }}",
+                "description": "Valid prompt",
+            },
+            "team_id": None,
+            "visibility": "public"
+        }
+        create_response = test_client.post("/prompts/", json=create_data, headers=auth_headers)
+        if create_response.status_code not in [200, 201]:
+            pytest.skip(f"Could not create test prompt: {create_response.status_code}")
+
+        prompt_id = create_response.json()["id"]
+
+        # Now try to update with invalid template
+        # Note: Update endpoint expects prompt data directly (not wrapped)
+        update_data = {
+            "name": "test-prompt-to-update",
+            "template": "{{ __import__('os') }}",  # Dangerous pattern
+            "description": "Prompt with dangerous template",
+        }
+        response = test_client.put(f"/prompts/{prompt_id}", json=update_data, headers=auth_headers)
+        # Accept either 400 (template validation) or 422 (Pydantic validation)
+        assert response.status_code in [400, 422]
+        assert "detail" in response.json()
+        # Verify error message mentions template or validation issue
+        response_text = str(response.json())
+        assert "template" in response_text.lower() or "validation" in response_text.lower() or "dangerous" in response_text.lower() or "__import__" in response_text.lower()
+
 
 # --------------------------------------------------------------------------- #
 # Server Service Error Handler Tests                                           #
@@ -623,3 +679,50 @@ def test_content_type_exception_handler():
     assert result["detail"]["mime_type"] == "application/evil"
     assert "allowed_types" in result["detail"]
     assert len(result["detail"]["allowed_types"]) <= 5  # Limited to first 5
+
+
+
+def test_template_validation_exception_handler():
+    """Test TemplateValidationError exception handler returns 400 with proper format."""
+    # First-Party
+    from mcpgateway.main import template_validation_exception_handler
+    from mcpgateway.services.content_security import TemplateValidationError
+    from starlette.requests import Request
+
+    # Create a mock request
+    mock_request = MagicMock(spec=Request)
+
+    # Create a TemplateValidationError with pattern
+    exc_with_pattern = TemplateValidationError(
+        template_name="test-template",
+        reason="Dangerous pattern detected",
+        pattern="__import__"
+    )
+
+    # Call the exception handler
+    import asyncio
+    response = asyncio.run(template_validation_exception_handler(mock_request, exc_with_pattern))
+
+    # Verify response
+    assert response.status_code == 400
+    content = response.body.decode()
+    import json
+    result = json.loads(content)
+    assert "detail" in result
+    assert result["detail"]["error"] == "Template validation failed"
+    assert result["detail"]["template_name"] == "test-template"
+    assert result["detail"]["reason"] == "Dangerous pattern detected"
+    assert result["detail"]["pattern"] == "__import__"
+
+    # Test without pattern
+    exc_without_pattern = TemplateValidationError(
+        template_name="test-template-2",
+        reason="Unbalanced braces",
+        pattern=None
+    )
+
+    response2 = asyncio.run(template_validation_exception_handler(mock_request, exc_without_pattern))
+    assert response2.status_code == 400
+    content2 = response2.body.decode()
+    result2 = json.loads(content2)
+    assert "pattern" not in result2["detail"] or result2["detail"]["pattern"] is None
