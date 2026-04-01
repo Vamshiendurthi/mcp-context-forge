@@ -35,15 +35,24 @@ spec:
       {{- end }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
       securityContext:
+        {{- if .Values.pgbouncer.podSecurityContext }}
+        {{- toYaml .Values.pgbouncer.podSecurityContext | nindent 8 }}
+        {{- else }}
         seccompProfile:
           type: RuntimeDefault
+        {{- end }}
       containers:
         - name: pgbouncer
+          {{- if .Values.pgbouncer.securityContext }}
+          securityContext:
+            {{- toYaml .Values.pgbouncer.securityContext | nindent 12 }}
+          {{- else }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
+          {{- end }}
           image: "{{ .Values.pgbouncer.image.repository }}:{{ .Values.pgbouncer.image.tag }}"
           imagePullPolicy: {{ .Values.pgbouncer.image.pullPolicy }}
 

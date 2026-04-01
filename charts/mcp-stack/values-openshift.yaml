@@ -1,0 +1,200 @@
+########################################################################
+# OPENSHIFT OVERRIDE VALUES
+# Usage:
+#   helm upgrade --install contextforge ./charts/mcp-stack \
+#     -f charts/mcp-stack/values.yaml \
+#     -f charts/mcp-stack/values-openshift.yaml \
+#     -n contextforge
+#
+# What this file does:
+#  - Creates a ServiceAccount and grants it anyuid SCC so containers
+#    can run as non-root (OpenShift blocks runAsRoot by default)
+#  - Removes the Linux sysctls from the nginx pod (require privileged
+#    SCC; net gains are marginal inside a container)
+#  - Disables the Helm Ingress — use the OpenShift Route created by
+#    the post-deploy step below instead:
+#      oc apply -f charts/mcp-stack/openshift-route.yaml -n contextforge
+#  - Sets your project hostname — replace <APPS_DOMAIN> with the
+#    wildcard domain reported by:  oc get ingress.config cluster -o jsonpath='{.spec.domain}'
+########################################################################
+
+########################################################################
+# SERVICE ACCOUNT — required for SCC binding
+########################################################################
+serviceAccount:
+  create: true
+  name: contextforge-sa
+  automountServiceAccountToken: false
+
+########################################################################
+# NETWORK POLICIES
+# OpenShift SDN / OVN-Kubernetes enforces its own egress rules.
+# Disable these to avoid conflicts; re-enable after validating CNI.
+########################################################################
+networkPolicies:
+  enabled: false
+
+########################################################################
+# MCP CONTEXT FORGE
+########################################################################
+mcpContextForge:
+  replicaCount: 2   # matches HPA minReplicas
+
+  image:
+    repository: ghcr.io/ibm/mcp-context-forge
+    tag: latest
+    pullPolicy: Always   # pull latest on every rollout during initial setup
+
+  service:
+    type: ClusterIP
+    port: 80
+
+  # Ingress disabled — traffic enters via OpenShift Route → nginx service
+  # See openshift-route.yaml for the Route manifest
+  ingress:
+    enabled: false
+
+  config:
+    APP_DOMAIN: https://contextforge.apps.contextforge-p02-rocp01.cp.fyre.ibm.com
+    ALLOWED_ORIGINS: '["https://contextforge.apps.contextforge-p02-rocp01.cp.fyre.ibm.com"]'
+    ENVIRONMENT: production
+    # Allow startup with placeholder credentials; change BASIC_AUTH_PASSWORD before
+    # exposing to production traffic.
+    REQUIRE_STRONG_SECRETS: "false"
+
+  # Change all default credentials before deploying!
+  secret:
+    BASIC_AUTH_USER: admin
+    BASIC_AUTH_PASSWORD: changeme          # CHANGE ME
+    JWT_SECRET_KEY: replace-with-a-random-string-longer-than-32-bytes  # CHANGE ME
+    AUTH_ENCRYPTION_SECRET: replace-with-another-random-salt            # CHANGE ME
+    PLATFORM_ADMIN_EMAIL: admin@example.com
+    PLATFORM_ADMIN_PASSWORD: changeme      # CHANGE ME
+    AUTH_REQUIRED: "true"
+    MCP_REQUIRE_AUTH: "true"
+
+########################################################################
+# NGINX PROXY — reverse proxy / load balancer in front of the gateway
+# Traffic flow: Route → nginx (ClusterIP) → mcpgateway (ClusterIP)
+########################################################################
+nginxProxy:
+  enabled: true
+
+  image:
+    # Official nginx mirror on AWS ECR Public — no rate limits, same image as docker.io/library/nginx
+    repository: public.ecr.aws/nginx/nginx
+    tag: stable-alpine
+    pullPolicy: IfNotPresent
+
+  service:
+    type: ClusterIP
+    port: 80
+
+  persistence:
+    enabled: false   # disabled — no StorageClass available; nginx cache is non-critical
+
+  # Container security context — runAsUser: 0 forces anyuid SCC so nginx
+  # can bind to port 80 (privileged port requires root).
+  # The contextforge-sa ServiceAccount has anyuid SCC bound via:
+  #   oc adm policy add-scc-to-user anyuid -z contextforge-sa -n contextforge
+  securityContext:
+    runAsUser: 0
+
+  # Remove sysctls — they require privileged SCC on OpenShift
+  sysctls: []
+
+  resources:
+    limits:
+      cpu: "2"
+      memory: 512Mi
+    requests:
+      cpu: 500m
+      memory: 128Mi
+
+  config:
+    workerConnections: 4096
+    keepaliveTimeout: 65
+    clientMaxBodySize: 25m
+    proxyReadTimeout: 300s
+    proxySendTimeout: 300s
+    sendTimeout: 300s
+    cache:
+      enabled: true
+      path: /var/cache/nginx
+      maxSize: 1g
+      inactive: 10m
+
+########################################################################
+# POSTGRES
+########################################################################
+postgres:
+  enabled: true
+
+  # Persistence disabled for initial deployment; attach a PV later.
+  # Data will be lost on pod restart until PV is attached.
+  persistence:
+    enabled: false
+
+  credentials:
+    database: postgresdb
+    user: admin
+    password: test123    # CHANGE ME in production!
+
+########################################################################
+# PGBOUNCER
+# runAsUser: 0 forces anyuid SCC so edoburu/pgbouncer can write
+# /etc/pgbouncer/userlist.txt during container startup.
+# podSecurityContext is set to runAsUser: 0 only (no seccompProfile),
+# because the anyuid SCC has seccompProfiles: null and rejects pods
+# that request a seccompProfile.
+########################################################################
+pgbouncer:
+  # Pod-level securityContext: runAsUser only (no seccompProfile), so anyuid SCC is usable.
+  # anyuid has seccompProfiles: null, meaning seccompProfile must NOT be set.
+  podSecurityContext:
+    runAsUser: 0
+  # Container-level securityContext: run as root so entrypoint can write
+  # /etc/pgbouncer/userlist.txt. Drop only MKNOD (required by anyuid SCC).
+  # Do NOT drop ALL — that removes CAP_DAC_OVERRIDE, which root needs to
+  # create files even in directories it owns.
+  securityContext:
+    runAsUser: 0
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - MKNOD
+
+########################################################################
+# REDIS
+# Use registry.access.redhat.com (no auth, no Docker Hub rate limits).
+# The chart startup script (exec redis-server $AUTH_ARGS) is compatible
+# with the UBI redis-7 image which ships redis-server and redis-cli.
+########################################################################
+redis:
+  enabled: true
+
+  image:
+    # Bitnami redis on AWS ECR Public — no rate limits, redis-server + redis-cli in PATH
+    repository: public.ecr.aws/bitnami/redis
+    tag: latest
+    pullPolicy: IfNotPresent
+
+  # Persistence disabled for initial deployment; attach a PV later.
+  # Data will be lost on pod restart until PV is attached.
+  persistence:
+    enabled: false
+
+########################################################################
+# MIGRATION — ensure job uses same image as gateway (both pull latest)
+########################################################################
+migration:
+  image:
+    repository: ghcr.io/ibm/mcp-context-forge
+    tag: latest
+    pullPolicy: Always   # Must match mcpContextForge.image.pullPolicy to avoid version skew
+
+########################################################################
+# MONITORING — disabled by default; enable after core is stable
+########################################################################
+monitoring:
+  enabled: false

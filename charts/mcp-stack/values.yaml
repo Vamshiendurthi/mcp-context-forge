@@ -1132,7 +1132,7 @@ postgres:
 # Reduces connection overhead, improves throughput under high concurrency.
 ########################################################################
 pgbouncer:
-  enabled: false                     # Set to true to route DB traffic through PgBouncer
+  enabled: true                     # Set to true to route DB traffic through PgBouncer
 
   image:
     repository: edoburu/pgbouncer
@@ -1503,7 +1503,7 @@ mcpFastTimeServer:
 # NGINX PROXY - Reverse proxy / cache layer in front of the gateway
 ########################################################################
 nginxProxy:
-  enabled: false
+  enabled: true
 
   image:
     repository: mcpgateway/nginx-cache

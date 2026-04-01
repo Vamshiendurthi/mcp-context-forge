@@ -37,6 +37,10 @@ spec:
       {{- end }}
       containers:
         - name: nginx
+          {{- if .Values.nginxProxy.securityContext }}
+          securityContext:
+            {{- toYaml .Values.nginxProxy.securityContext | nindent 12 }}
+          {{- end }}
           image: "{{ .Values.nginxProxy.image.repository }}:{{ .Values.nginxProxy.image.tag }}"
           imagePullPolicy: {{ .Values.nginxProxy.image.pullPolicy }}
           ports:
