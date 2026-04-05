@@ -208,6 +208,17 @@ install-dev: venv
 	else \
 		echo "⏭️  Rust builds disabled (set ENABLE_RUST_BUILD=1 to enable)"; \
 	fi
+	@$(MAKE) build-ui
+
+# help: build-ui              - Build Admin UI JS bundle with Vite (requires npm)
+.PHONY: build-ui
+build-ui:
+	@if command -v npm >/dev/null 2>&1; then \
+		echo "🔨 Building Admin UI bundle..."; \
+		npm ci --no-audit --no-fund && npm run vite:build; \
+	else \
+		echo "⏭️  npm not found — skipping Admin UI build (install Node.js to enable)"; \
+	fi
 
 .PHONY: update
 update:
