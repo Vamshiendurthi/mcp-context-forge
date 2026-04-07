@@ -41,8 +41,8 @@ mcpContextForge:
   replicaCount: 2   # matches HPA minReplicas
 
   image:
-    repository: ghcr.io/ibm/mcp-context-forge
-    tag: latest
+    repository: image-registry.openshift-image-registry.svc:5000/contextforge/mcpgateway
+    tag: rust
     pullPolicy: Always   # pull latest on every rollout during initial setup
 
   service:
@@ -224,8 +224,8 @@ redis:
 ########################################################################
 migration:
   image:
-    repository: ghcr.io/ibm/mcp-context-forge
-    tag: latest
+    repository: image-registry.openshift-image-registry.svc:5000/contextforge/mcpgateway
+    tag: rust
     pullPolicy: Always   # Must match mcpContextForge.image.pullPolicy to avoid version skew
 
 ########################################################################
