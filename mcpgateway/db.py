@@ -1257,6 +1257,8 @@ class Permissions:
     TOOLS_DELETE = "tools.delete"
     TOOLS_EXECUTE = "tools.execute"
 
+    TOOLS_MANAGE_PLUGINS = "tools.manage_plugins"
+
     # Resource permissions
     RESOURCES_CREATE = "resources.create"
     RESOURCES_READ = "resources.read"
