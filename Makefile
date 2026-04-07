@@ -8588,7 +8588,7 @@ conc-01-gateways:                    ## Run CONC-01 gateways manual matrix (manu
 # 🔴 OPENSHIFT DEPLOYMENT
 # =============================================================================
 # help: 🔴 OPENSHIFT DEPLOYMENT
-# help: oc-tls                      - Fetch OpenShift registry TLS cert via oc extract and trust it inside Colima VM
+# help: oc-tls                      - Fetch OpenShift registry TLS cert via oc extract and trust it on the host (Docker or Colima)
 # help: oc-image                    - Build mcpgateway image locally (no-cache, Rust) and push to OpenShift internal registry
 
 REGISTRY_URL    ?=
@@ -8597,11 +8597,12 @@ OC_NAMESPACE    ?= contextforge
 OC_TOKEN        ?=
 
 .PHONY: oc-tls
-oc-tls: ## 🔐 Fetch OpenShift registry TLS cert (oc extract) and trust it inside the Colima VM
+oc-tls: ## 🔐 Fetch OpenShift registry TLS cert (oc extract) and trust it on the host — supports Docker (Linux) and Colima (macOS)
 	@/bin/bash -c "set -euo pipefail; \
 		if ! command -v oc >/dev/null 2>&1; then echo '❌ oc CLI not found. Install from https://mirror.openshift.com/pub/openshift-v4/clients/ocp/latest/'; exit 1; fi; \
-		if ! command -v colima >/dev/null 2>&1; then echo '❌ colima not found. Install with: brew install colima'; exit 1; fi; \
+		if ! command -v docker >/dev/null 2>&1; then echo '❌ docker not found. Install Docker Desktop, Colima, or docker.io'; exit 1; fi; \
 		echo '📥 Fetching OpenShift router TLS certificate via oc extract...'; \
+		mkdir -p /tmp/oc-router-certs; \
 		oc extract secret/router-certs-default -n openshift-ingress --to=/tmp/oc-router-certs/ --confirm; \
 		cp /tmp/oc-router-certs/tls.crt ~/openshift-registry.crt; \
 		COUNT=\$$(grep -c 'BEGIN CERTIFICATE' ~/openshift-registry.crt 2>/dev/null || echo 0); \
@@ -8619,37 +8620,57 @@ oc-tls: ## 🔐 Fetch OpenShift registry TLS cert (oc extract) and trust it insi
 			exit 1; \
 		fi; \
 		echo ''; \
-		echo '🐳 Trusting certificate inside the Colima VM (REGISTRY_URL=$(REGISTRY_URL))...'; \
-		colima ssh -- sudo mkdir -p /etc/docker/certs.d/$(REGISTRY_URL); \
-		cat ~/openshift-registry.crt | colima ssh -- sudo tee /etc/docker/certs.d/$(REGISTRY_URL)/ca.crt >/dev/null; \
-		cat ~/openshift-registry.crt | colima ssh -- sudo tee /usr/local/share/ca-certificates/openshift-registry.crt >/dev/null; \
-		colima ssh -- sudo update-ca-certificates; \
-		colima ssh -- sudo systemctl restart docker; \
-		echo ''; \
-		echo '✅ TLS certificate trusted inside Colima VM. Docker daemon restarted.'; \
-		echo '   You can now push to $(REGISTRY_URL) without x509 errors.'"
+		if command -v colima >/dev/null 2>&1 && colima status 2>/dev/null | grep -q 'running'; then \
+			echo '🦙 Detected Colima — installing certificate into Colima VM (REGISTRY_URL=$(REGISTRY_URL))...'; \
+			colima ssh -- sudo mkdir -p /etc/docker/certs.d/$(REGISTRY_URL); \
+			cat ~/openshift-registry.crt | colima ssh -- sudo tee /etc/docker/certs.d/$(REGISTRY_URL)/ca.crt > /dev/null; \
+			cat ~/openshift-registry.crt | colima ssh -- sudo tee /usr/local/share/ca-certificates/openshift-registry.crt > /dev/null; \
+			colima ssh -- sudo update-ca-certificates; \
+			echo '🔄 Restarting Colima to apply changes...'; \
+			colima restart; \
+			echo ''; \
+			echo '✅ TLS certificate trusted in Colima VM. Colima restarted.'; \
+			echo '   You can now push to $(REGISTRY_URL) without x509 errors.'; \
+		else \
+			echo '🐳 Trusting certificate on Linux host via Docker (REGISTRY_URL=$(REGISTRY_URL))...'; \
+			sudo mkdir -p /etc/docker/certs.d/$(REGISTRY_URL); \
+			sudo cp ~/openshift-registry.crt /etc/docker/certs.d/$(REGISTRY_URL)/ca.crt; \
+			sudo cp ~/openshift-registry.crt /usr/local/share/ca-certificates/openshift-registry.crt; \
+			sudo update-ca-certificates; \
+			sudo systemctl restart docker; \
+			echo ''; \
+			echo '✅ TLS certificate trusted on host. Docker daemon restarted.'; \
+			echo '   You can now push to $(REGISTRY_URL) without x509 errors.'; \
+		fi"
 
 .PHONY: oc-image
 oc-image: ## 🚀 Build mcpgateway image (no-cache, Rust) and push to OpenShift internal registry (requires REGISTRY_URL, OC_TOKEN)
 	@/bin/bash -c "set -euo pipefail; \
-		MISSING=0; \
-		if [ -z \"$(REGISTRY_URL)\" ]; then \
+		MISSING_REGISTRY=0; MISSING_TOKEN=0; \
+		if [ -z \"$(REGISTRY_URL)\" ]; then MISSING_REGISTRY=1; fi; \
+		if [ -z \"$(OC_TOKEN)\" ]; then MISSING_TOKEN=1; fi; \
+		if [ \"\$$MISSING_REGISTRY\" -eq 1 ] && [ \"\$$MISSING_TOKEN\" -eq 1 ]; then \
 			echo ''; \
-			echo '❌ REGISTRY_URL is not set. Please enter REGISTRY_URL and re-run this command:'; \
+			echo '❌ REGISTRY_URL and OC_TOKEN are not set. Run this, then retry:'; \
 			echo ''; \
-			echo '     export REGISTRY_URL=\$\$$(oc get route default-route -n openshift-image-registry -o jsonpath="{.spec.host}")'; \
-			echo '     make oc-image'; \
-			MISSING=1; \
+			echo '     export REGISTRY_URL=\$\$$(oc get route default-route -n openshift-image-registry -o jsonpath=\"{.spec.host}\") && export OC_TOKEN=\$\$$(oc whoami -t) && make oc-image'; \
+			echo ''; \
+			exit 1; \
 		fi; \
-		if [ -z \"$(OC_TOKEN)\" ]; then \
+		if [ \"\$$MISSING_REGISTRY\" -eq 1 ]; then \
 			echo ''; \
-			echo '❌ OC_TOKEN is not set. Please enter OC_TOKEN and re-run this command:'; \
+			echo '❌ REGISTRY_URL is not set. Run this, then retry:'; \
 			echo ''; \
-			echo '     export OC_TOKEN=\$\$$(oc whoami -t)'; \
-			echo '     make oc-image'; \
-			MISSING=1; \
+			echo '     export REGISTRY_URL=\$\$$(oc get route default-route -n openshift-image-registry -o jsonpath=\"{.spec.host}\") && make oc-image'; \
+			echo ''; \
+			exit 1; \
 		fi; \
-		if [ \"\$$MISSING\" -eq 1 ]; then \
+		if [ \"\$$MISSING_TOKEN\" -eq 1 ]; then \
+			echo ''; \
+			echo '❌ OC_TOKEN is not set. Run this, then retry:'; \
+			echo ''; \
+			echo '     export OC_TOKEN=\$\$$(oc whoami -t) && make oc-image'; \
+			echo ''; \
 			exit 1; \
 		fi; \
 		echo '🔨 Building mcpgateway image with Rust MCP runtime (no-cache)...'; \
