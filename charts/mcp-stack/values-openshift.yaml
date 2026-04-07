@@ -61,6 +61,19 @@ mcpContextForge:
     # Allow startup with placeholder credentials; change BASIC_AUTH_PASSWORD before
     # exposing to production traffic.
     REQUIRE_STRONG_SECRETS: "false"
+    # DB connection pool: sized for PgBouncer transaction-mode pooling.
+    # Formula: DB_POOL_SIZE × maxReplicas ≤ pgbouncer.pool.maxDbConnections (180)
+    # 15 × 10 = 150 ≤ 180 — leaves headroom for admin/monitoring connections.
+    DB_POOL_SIZE: "15"
+    DB_MAX_OVERFLOW: "5"
+    # Recycle well below PgBouncer serverIdleTimeout (600s) to prevent stale connections.
+    DB_POOL_RECYCLE: "300"
+    # Pre-ping validates connections before use — essential with PgBouncer to detect
+    # server-side resets without surfacing errors to application code.
+    DB_POOL_PRE_PING: "true"
+    # Fail fast when pool is saturated: raise an error in 5s rather than blocking
+    # the FastAPI threadpool thread for 30s (default). Keeps /health responsive under load.
+    DB_POOL_TIMEOUT: "5"
 
   # Change all default credentials before deploying!
   secret:
@@ -140,6 +153,12 @@ postgres:
     user: admin
     password: test123    # CHANGE ME in production!
 
+  # max_connections must exceed pgbouncer.pool.maxDbConnections (180) plus
+  # headroom for admin/monitoring/migration connections (~20).
+  extraArgs:
+    - "-c"
+    - "max_connections=220"
+
 ########################################################################
 # PGBOUNCER
 # runAsUser: 0 forces anyuid SCC so edoburu/pgbouncer can write
@@ -163,6 +182,22 @@ pgbouncer:
     capabilities:
       drop:
         - MKNOD
+
+  # Pool sizing: scaled for 10 gateway replicas.
+  # defaultPoolSize: each pod holds DB_POOL_SIZE=15 idle connections maximum;
+  #   PgBouncer transaction-mode multiplexes these across inbound client connections.
+  # maxDbConnections: hard cap on server→postgres connections (< postgres max_connections=220).
+  #   Leaves ~40 connections for admin/monitoring/migration workloads.
+  pool:
+    maxClientConn: 3000      # total inbound connections from all gateway pods (15+5 × 10 × 20x headroom)
+    defaultPoolSize: 100     # server-side connections per db/user pair (was 50)
+    minPoolSize: 10
+    reservePoolSize: 30      # burst headroom above defaultPoolSize
+    reservePoolTimeout: 5
+    maxDbConnections: 180    # hard cap on server connections → postgres (< 220)
+    maxUserConnections: 180
+    serverLifetime: 3600
+    serverIdleTimeout: 600
 
 ########################################################################
 # REDIS

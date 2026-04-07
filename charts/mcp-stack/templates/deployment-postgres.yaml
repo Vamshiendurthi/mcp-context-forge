@@ -171,6 +171,10 @@ spec:
             allowPrivilegeEscalation: false
           image: "{{ $postgresImage }}"
           imagePullPolicy: "{{ .Values.postgres.image.pullPolicy }}"
+          {{- if .Values.postgres.extraArgs }}
+          args:
+            {{- toYaml .Values.postgres.extraArgs | nindent 12 }}
+          {{- end }}
 
           # Expose Postgres TCP port inside the pod
           ports:

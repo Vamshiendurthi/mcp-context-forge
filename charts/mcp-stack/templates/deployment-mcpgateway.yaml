@@ -16,7 +16,9 @@ metadata:
   labels:
     {{- include "mcp-stack.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.mcpContextForge.hpa.enabled }}
   replicas: {{ .Values.mcpContextForge.replicaCount }}
+  {{- end }}
 
   selector:
     matchLabels:
@@ -26,6 +28,12 @@ spec:
     metadata:
       labels:
         app: {{ include "mcp-stack.fullname" . }}-mcpgateway
+      annotations:
+        # Trigger a rolling restart whenever the gateway ConfigMap or Secret changes.
+        # Without these, `helm upgrade` updates the ConfigMap/Secret but pods keep
+        # running with stale env vars until they restart for another reason.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap-gateway.yaml") . | sha256sum }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret-gateway.yaml") . | sha256sum }}
 
     spec:
       # Image pull secrets
