@@ -3,9 +3,9 @@
 # These are applied across the entire Helm release.
 ########################################################################
 global:
-  imagePullSecrets: []          # e.g. ["ghcr-creds"] for a private registry
-  nameOverride: ""              # short name applied to all resources (optional)
-  fullnameOverride: ""          # fully-qualified name override (optional)
+  imagePullSecrets: []
+  nameOverride: ""
+  fullnameOverride: "" # e.g. ["ghcr-creds"] for a private registry
 
 ########################################################################
 # SERVICE ACCOUNT
@@ -1027,7 +1027,7 @@ postgres:
 
   image:
     repository: postgres
-    tag: "17"
+    tag: "16-alpine"
     pullPolicy: IfNotPresent
 
   service:
@@ -1037,13 +1037,13 @@ postgres:
   # PersistentVolumeClaim for data durability - uses dynamic provisioning
   persistence:
     enabled: true
-    storageClassName: ""         # Use empty string for default StorageClass
+    storageClassName: "nfs-client"         # Use empty string for default StorageClass
                                 # Production examples:
                                 #   AWS EKS: "gp3", "gp2", "io1", "io2"
                                 #   GKE: "standard", "ssd", "premium-rw"
                                 #   Azure AKS: "default", "managed-premium", "azurefile"
                                 #   Bare Metal: "local-path", "nfs-client"
-    useReadWriteOncePod: true    # Prefer strict single-pod mount semantics when supported by your CSI/storage class
+    useReadWriteOncePod: false    # Prefer strict single-pod mount semantics when supported by your CSI/storage class
                                  # Set false to fall back to accessModes below on clusters/storage classes without RWOP support
     accessModes: [ReadWriteOnce]
     size: 5Gi
@@ -1132,11 +1132,11 @@ postgres:
 # Reduces connection overhead, improves throughput under high concurrency.
 ########################################################################
 pgbouncer:
-  enabled: false                     # Set to true to route DB traffic through PgBouncer
+  enabled: true                     # Set to true to route DB traffic through PgBouncer
 
   image:
     repository: edoburu/pgbouncer
-    tag: latest
+    tag: 1.21.0
     pullPolicy: IfNotPresent
 
   service:
@@ -1197,7 +1197,7 @@ redis:
 
   image:
     repository: redis
-    tag: latest
+    tag: "7-alpine"
     pullPolicy: IfNotPresent
 
   service:
@@ -1276,8 +1276,8 @@ redis:
 
   # ─── Persistence configuration ───
   persistence:
-    enabled: false               # Set to true to enable Redis persistence
-    storageClassName: ""         # Use empty string for default StorageClass
+    enabled: true               # Set to true to enable Redis persistence
+    storageClassName: "nfs-client"         # Use empty string for default StorageClass
                                 # Production examples:
                                 #   AWS EKS: "gp3", "gp2", "io1", "io2"
                                 #   GKE: "standard", "ssd", "premium-rw"
@@ -1415,7 +1415,7 @@ minio:
 
   # PersistentVolumeClaim for data durability
   persistence:
-    enabled: true
+    enabled: false
     storageClassName: "" # Use default StorageClass
     accessModes: [ReadWriteOnce]
     size: 10Gi
@@ -1503,11 +1503,11 @@ mcpFastTimeServer:
 # NGINX PROXY - Reverse proxy / cache layer in front of the gateway
 ########################################################################
 nginxProxy:
-  enabled: false
+  enabled: true
 
   image:
-    repository: mcpgateway/nginx-cache
-    tag: latest
+    repository: nginx
+    tag: 1.25-alpine
     pullPolicy: IfNotPresent
 
   service:
@@ -1516,7 +1516,7 @@ nginxProxy:
 
   # Nginx cache persistence
   persistence:
-    enabled: true
+    enabled: false
     storageClassName: ""
     accessModes: [ReadWriteOnce]
     size: 2Gi
