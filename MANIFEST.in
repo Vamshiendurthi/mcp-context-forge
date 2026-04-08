@@ -15,6 +15,9 @@ include __init__
 include alembic.ini
 include tox.ini
 include alembic/README
+include Cargo.lock
+include Cargo.toml
+include rust-toolchain.toml
 
 # Top-level config, examples and helper scripts
 include *.py
@@ -99,17 +102,18 @@ recursive-include plugins *.sh
 recursive-include plugins *.yaml
 recursive-include plugins *.md
 
-# Rust plugins (optional - exclude build artifacts)
-recursive-include plugins_rust *.rs
-recursive-include plugins_rust *.toml
-recursive-include plugins_rust *.md
-recursive-include plugins_rust *.py
-recursive-include plugins_rust *.pyi
-recursive-include plugins_rust *.json
-recursive-include plugins_rust Makefile
-recursive-include plugins_rust *.lock
-prune plugins_rust/target
-recursive-exclude plugins_rust/*/target *
+# Rust workspace (crates/): plugins, gateway_rs, mcp-servers, tools
+recursive-include crates *.lock
+recursive-include crates *.toml
+recursive-include crates *.rs
+recursive-include crates *.md
+recursive-include crates *.py
+recursive-include crates *.pyi
+recursive-include crates *.sh
+recursive-include crates Makefile
+recursive-include crates pyproject.toml
+recursive-include crates Containerfile
+recursive-include crates Dockerfile
 
 # 5️⃣  (Optional) include MKDocs-based docs in the sdist
 # graft docs
@@ -133,7 +137,7 @@ prune mcp-servers
 prune a2a-agents
 prune agent_runtimes
 prune llms
-prune tools_rust
+prune crates/tools
 
 # Development and CI/CD artifacts
 prune .github
@@ -159,7 +163,6 @@ prune node_modules
 prune plugins/external/opa/.venv
 prune plugins/external/llmguard/.venv
 prune plugins/external/cedar/.venv
-prune plugins_rust/url_reputation/.venv
 global-exclude **/.venv/*
 
 # Environment files (security sensitive!)

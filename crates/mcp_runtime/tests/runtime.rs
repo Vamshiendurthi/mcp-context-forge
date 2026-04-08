@@ -1508,6 +1508,7 @@ async fn session_core_transport_denies_non_owner_before_backend_dispatch() {
     };
     let runtime_url = spawn_router(runtime).await;
     let owner_auth = URL_SAFE_NO_PAD.encode(
+        // pragma: allowlist secret
         serde_json::to_vec(&json!({
             "email": "owner@example.com",
             "teams": ["team-a"],
@@ -4422,7 +4423,7 @@ async fn server_scoped_tools_list_db_mode_falls_back_to_python_data_endpoint_on_
             server_version: "0.1.0".to_string(),
             instructions: "ContextForge providing federated tools, resources and prompts. Use /admin interface for configuration.".to_string(),
             request_timeout_ms: 30_000,
-            database_url: Some("postgresql://postgres:postgres@127.0.0.1:1/mcp".to_string()),
+            database_url: Some("postgresql://postgres:postgres@127.0.0.1:1/mcp".to_string()), // pragma: allowlist secret
             db_pool_max_size: 2,
             log_filter: "error".to_string(),
             ..test_runtime_config()
@@ -4846,7 +4847,7 @@ async fn tools_call_uses_rust_direct_execution_and_reuses_upstream_session() {
                             "serverId": "server-1",
                             "serverUrl": format!("{upstream_url}/mcp"),
                             "remoteToolName": "echo_remote",
-                            "headers": {"x-upstream-auth": "rust-plan"},
+                            "headers": {"x-upstream-auth": "rust-plan"}, // pragma: allowlist secret
                             "timeoutMs": 30000
                         }))
                     }

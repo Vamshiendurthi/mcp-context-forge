@@ -4,14 +4,14 @@ on:
     push:
         branches: [main]
         paths:
-            - "tools_rust/wrapper/**"
+            - "crates/wrapper/**"
             - "mcp-servers/go/fast-time-server/**"
             - ".github/workflows/wrapper.yml"
     pull_request:
         branches: [main]
         types: [opened, synchronize, reopened]
         paths:
-            - "tools_rust/wrapper/**"
+            - "crates/wrapper/**"
             - "mcp-servers/go/fast-time-server/**"
             - ".github/workflows/wrapper.yml"
     workflow_dispatch:
@@ -69,8 +69,8 @@ jobs:
                   path: |
                       ~/.cargo/registry
                       ~/.cargo/git
-                      tools_rust/wrapper/target
-                  key: ${{ runner.os }}-cargo-wrapper-${{ hashFiles('tools_rust/wrapper/Cargo.lock') }}
+                      target
+                  key: ${{ runner.os }}-cargo-wrapper-${{ hashFiles('Cargo.lock', 'crates/wrapper/Cargo.toml') }}
                   restore-keys: |
                       ${{ runner.os }}-cargo-wrapper-
 
@@ -243,7 +243,7 @@ jobs:
 
             - name: Build and test wrapper
               run: |
-                  cd tools_rust/wrapper
+                  cd crates/wrapper
                   cargo build --release --features integration-test
                   cd -
 
@@ -251,10 +251,10 @@ jobs:
                   SERVER_ID="9779b6698cbd4b4995ee04a4fab38737"
                   URL="http://localhost:4444/servers/${SERVER_ID}/mcp"
                   AUTH="Bearer $TOKEN"
-                  WRAPPER_BIN="tools_rust/wrapper/target/release/mcp_stdio_wrapper"
+                  WRAPPER_BIN="target/release/mcp_stdio_wrapper"
 
                   URL="$URL" AUTH="$AUTH" WRAPPER_BIN="$WRAPPER_BIN" \
-                    ./tools_rust/wrapper/target/release/wrapper_integration
+                    ./target/release/wrapper_integration
 
                   echo "All wrapper tests passed!"
 

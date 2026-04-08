@@ -2,7 +2,7 @@ from pathlib import Path
 
 import yaml
 
-WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "rust-plugins.yml"
+WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "rust.yml"
 LINTING_WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "linting-full.yml"
 MAKEFILE_PATH = Path(__file__).resolve().parents[2] / "Makefile"
 
@@ -21,9 +21,9 @@ def test_build_wheels_artifacts_are_unique_per_platform():
     workflow = load_workflow()
     build_wheels_job = workflow["jobs"]["build-wheels"]
 
-    upload_step = next(step for step in build_wheels_job["steps"] if step.get("name") == "Upload wheels as artifacts")
+    upload_step = next(step for step in build_wheels_job["steps"] if step.get("name") == "Upload wheels")
 
-    assert upload_step["with"]["name"] == "wheels-build-${{ matrix.os }}"
+    assert upload_step["with"]["name"] == "wheels-${{ matrix.os }}"
 
 
 def test_rust_ci_compiles_benchmarks_without_running_them():
@@ -32,11 +32,19 @@ def test_rust_ci_compiles_benchmarks_without_running_them():
 
     assert "benchmark-tests" not in jobs
 
-    release_build_job = jobs["release-build-verification"]
-    assert release_build_job["name"] == "Benchmark Build Verification"
+    release_build_job = jobs["benchmark-build-check"]
+    assert release_build_job["name"] == "Benchmarks (build check only)"
 
-    build_step = next(step for step in release_build_job["steps"] if step.get("name") == "Compile Rust plugin benchmarks without running them")
-    assert build_step["run"] == "make rust-bench-build"
+    build_step = next(step for step in release_build_job["steps"] if step.get("name") == "Verify benchmarks build (no run)")
+    assert build_step["run"] == "make rust-bench-check"
+
+
+def test_rust_ci_enforces_rust_deny_in_security_audit():
+    workflow = load_workflow()
+    security_audit_job = workflow["jobs"]["security-audit"]
+
+    deny_step = next(step for step in security_audit_job["steps"] if step.get("name") == "Run rust-deny")
+    assert deny_step["run"] == "make rust-deny"
 
 
 def test_linting_full_uses_patched_go_and_module_cache_paths():
